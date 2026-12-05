@@ -1,4 +1,3 @@
-<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -13,13 +12,23 @@
     <link rel="stylesheet" href="/public/css/style.css" />
   </head>
   <body>
-    <nav class="navbar">
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <nav class="navbar" aria-label="Primary">
       <div class="nav-inner">
-        <a href="/">ScamShield</a>
+        <a class="brand" href="/">ScamShield</a>
       </div>
     </nav>
-    <main class="main-content">
+    <main id="main" class="main-content">
       {{{body}}}
     </main>
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <p>&copy; 2026 ScamShield. All rights reserved.</p>
+        <p>
+          Results are automated estimates. When in doubt, don&rsquo;t click
+          links or share personal information.
+        </p>
+      </div>
+    </footer>
   </body>
 </html>

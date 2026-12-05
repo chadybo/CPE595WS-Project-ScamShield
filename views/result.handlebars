@@ -4,7 +4,10 @@
   {{else}}
     <h1>Looks legitimate</h1>
   {{/if}}
-  <p>Phishing probability: <strong>{{phishingPct}}%</strong></p>
+  <p id="prob-label">Phishing probability: <strong>{{phishingPct}}%</strong></p>
+  <div class="meter" role="meter" aria-labelledby="prob-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{phishingPct}}">
+    <span style="width: {{phishingPct}}%"></span>
+  </div>
 
   {{#if warningSigns.length}}
     <h2>Warning signs</h2>
