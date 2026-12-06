@@ -25,13 +25,17 @@ The Express app posts the subject and content to the model service's `/predict` 
 ```
 app.js, routes/, views/, public/   Express web app
 ml/
-  data/spam_email_dataset.csv      dataset
+  data/enron_spam_data_new.csv     Enron spam dataset (33,107 emails)
+  data/spam_email_dataset.csv      original synthetic dataset (kept for comparison)
   data/splits.csv                  fixed 70/15/15 train/val/test split (seed 42)
-  train_baseline.py                logistic regression baseline on 3 feature sets
+  eda.py                           dataset summary and EDA figures
+  train_baseline.py                data loading, splits, logistic regression baseline
+  train_models.py                  tunes and compares LR, Naive Bayes, linear SVM; exports the app model
+  explain.py                       word-level explanations for the linear models
   serve.py                         FastAPI model service used by the web app
-  results/                         metrics and confusion matrices
-  notebooks/                       EDA and experiments go here
-  models/                          trained models (not committed, rebuild with train_baseline.py)
+  tests/                           API tests (pytest)
+  results/                         metrics, confusion matrices, charts
+  models/                          trained models (not committed, rebuild with train_models.py)
 ```
 
 ---
@@ -40,8 +44,8 @@ ml/
 
 ### 1. Prereqs
 
-- Node.js v18 or higher
-- Python 3.10 or higher
+- Node.js v22 or higher
+- Python 3.9 or higher
 
 ### 2. Clone the repo
 
@@ -70,14 +74,15 @@ PORT=3000
 ML_URL=http://localhost:8000
 ```
 
-### 5. Train the baseline
+### 5. Train the models (from ml/)
 
 ```
-cd ml
-python train_baseline.py
+python eda.py                    # optional: dataset summary + figures in results/eda/
+python train_baseline.py         # untuned logistic regression baseline
+python train_models.py           # tune + compare models, save the app model (about 2 minutes)
+python train_models.py --test    # also run the final test set evaluation
+python -m pytest tests -q        # check the model service
 ```
-
-This prints metrics, writes `ml/results/`, and saves the model the app uses.
 
 ### 6. Start both services (two terminals)
 
@@ -94,18 +99,53 @@ Visit `http://localhost:3000` in your browser.
 
 ---
 
-## Baseline results (validation set, logistic regression)
+## Data
 
-| Feature set | What it uses | Accuracy | Precision | Recall | F1 |
-|---|---|---|---|---|---|
-| A_all | text + metadata + sender domain | 1.000 | 1.000 | 1.000 | 1.000 |
-| B_no_leaky_meta | body text + metadata, no subject or sender | 0.999 | 1.000 | 0.998 | 0.999 |
-| C_metadata_only | numeric metadata only | 0.884 | 0.854 | 0.856 | 0.855 |
-| app_text | subject + body text (what the web form sends) | 1.000 | 1.000 | 1.000 | 1.000 |
+- Enron spam dataset: 33,107 emails, about half spam.
+- Cleaning: 3,071 exact duplicate emails removed (30,036 left) so the same email can't appear in both train and test.
+- Shortcut removal: Enron's normal emails are from 2000-2001 and its spam from 2004-2005, so years and Enron names/terms gave the label away. The text features ignore numbers and a short list of Enron terms (`ENRON_TERMS` in `train_baseline.py`). This cost only about 0.003 F1, so the models are reading the emails, not the dates.
+- We first used a synthetic Kaggle dataset, but models scored 100% by keying on obvious words and missed realistic phishing, so we switched to Enron.
 
-Note: the dataset is synthetic. `subject` and `sender_domain` each separate the classes perfectly, and the body text uses obvious spam words, so text models hit about 100%. Feature set C is the meaningful place to compare Naive Bayes and SVM against the baseline.
+## Results
 
-Run `python train_baseline.py --test` only for the final report, so the test set stays untouched until then.
+### Validation set (tuned models)
+
+| Feature set | Model | Accuracy | Precision | Recall | F1 | ROC AUC |
+|---|---|---|---|---|---|---|
+| text_only | Logistic regression | 0.991 | 0.987 | 0.993 | **0.990** | 0.999 |
+| text_only | Naive Bayes | 0.983 | 0.984 | 0.981 | 0.982 | 0.999 |
+| text_only | Linear SVM | 0.990 | 0.990 | 0.990 | **0.990** | 0.999 |
+| subject_only | Logistic regression | 0.925 | 0.914 | 0.927 | 0.921 | 0.978 |
+| subject_only | Naive Bayes | 0.916 | 0.934 | 0.884 | 0.908 | 0.978 |
+| subject_only | Linear SVM | 0.927 | 0.916 | 0.930 | 0.923 | 0.977 |
+| numeric_only | Logistic regression | 0.737 | 0.775 | 0.623 | 0.691 | 0.803 |
+| numeric_only | Naive Bayes | 0.662 | 0.885 | 0.327 | 0.477 | 0.817 |
+| numeric_only | Linear SVM | 0.725 | 0.777 | 0.587 | 0.668 | 0.793 |
+| combined | Logistic regression | 0.990 | 0.989 | 0.991 | 0.990 | 0.999 |
+| combined | Naive Bayes | 0.984 | 0.984 | 0.983 | 0.984 | 0.999 |
+| combined | Linear SVM | 0.992 | 0.991 | 0.992 | **0.992** | 0.999 |
+
+### Test set (final, run once)
+
+| Model (text_only) | Accuracy | Precision | Recall | F1 | Missed spam | False alarms |
+|---|---|---|---|---|---|---|
+| Logistic regression | 0.988 | 0.985 | 0.991 | 0.988 | 20 | 32 |
+| Naive Bayes | 0.981 | 0.982 | 0.977 | 0.979 | 49 | 38 |
+| Linear SVM | 0.989 | 0.986 | 0.991 | 0.989 | 19 | 29 |
+
+Test scores match validation, so tuning did not overfit the validation set. Full tables: `ml/results/model_comparison.csv` and `ml/results/test_metrics.csv`.
+
+### Takeaways
+
+- Text carries almost all the signal. Linear models on TF-IDF reach about 0.99 F1; the 22 numeric features alone reach only 0.69.
+- Tuned logistic regression and linear SVM are essentially tied. Naive Bayes is slightly behind and misses about twice as much spam.
+- Success criterion: beat the untuned baseline by at least 10% fewer errors. Tuning logistic regression (C=10) took text_only F1 from 0.985 to 0.990, about 35% fewer errors.
+- The web app uses the best text model (tuned logistic regression), since the form only collects subject and body. It catches realistic phishing (a fake PayPal "account suspended" email scores 99%) and keeps a normal meeting email at under 1%.
+
+### Limitations
+
+- Enron is mostly 2000s-era spam, not modern phishing, and its normal emails all come from one energy company, so words like "gas" and "energy" lean toward legit.
+- Warning signs combine the model's top words with simple keyword rules; they explain the score but are not a full phishing analysis.
 
 ---
 

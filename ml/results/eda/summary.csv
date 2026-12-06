@@ -1,0 +1,7 @@
+metric,value
+rows_in_csv,33107.0
+rows_after_cleaning,30036.0
+duplicates_removed,3071.0
+spam_share,0.472
+avg_words_spam,257.8
+avg_words_ham,341.0
