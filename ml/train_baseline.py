@@ -77,6 +77,9 @@ NUMERIC = [
 def load_data() -> pd.DataFrame:
     df = pd.read_csv(DATA_PATH)
 
+    # row_id = row number in the CSV, so splits.csv points back to the raw file
+    df["row_id"] = df.index
+
     df = df.dropna(subset=["Spam/Ham"]).copy()
 
     df["Subject"] = df["Subject"].fillna("").astype(str)
@@ -90,8 +93,9 @@ def load_data() -> pd.DataFrame:
 
     df["text"] = df["Subject"] + " " + df["Message"]
 
-    df = df.reset_index(drop=True)
-    df["row_id"] = df.index
+    # About 9% of emails are exact duplicates. Keep one copy so the same
+    # email can't land in both train and val/test.
+    df = df.drop_duplicates(subset="text").reset_index(drop=True)
 
     return df
 
@@ -124,9 +128,20 @@ def make_splits(df: pd.DataFrame):
     return train, val, test
 
 
+# Shortcuts the model should not learn. Enron's normal emails are from 2000-2001
+# and the spam from 2004-2005, so years and Enron names/terms give the label away
+# without saying anything about whether an email is spam.
+ENRON_TERMS = [
+    "enron", "ect", "hou", "ees", "ena", "enronxgate", "dynegy", "sitara",
+    "hpl", "mmbtu", "vince", "kaminski", "louise", "daren",
+]
+
+
 def text_vectorizer():
     return TfidfVectorizer(
         lowercase=True,
+        token_pattern=r"(?u)\b[a-zA-Z]{2,}\b",  # words only, so no years or numbers
+        stop_words=ENRON_TERMS,
         ngram_range=(1, 2),
         min_df=2,
         max_features=20000,
